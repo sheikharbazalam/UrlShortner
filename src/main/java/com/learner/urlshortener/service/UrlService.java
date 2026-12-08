@@ -5,18 +5,24 @@ import com.learner.urlshortener.repository.UrlRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import com.learner.urlshortener.event.ClickEvent;
+import com.learner.urlshortener.producer.ClickEventProducer;
+
 
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.time.Instant;
 
 @Service
 @RequiredArgsConstructor
 public class UrlService {
 
     private final UrlRepository urlRepository;
+    private final ClickEventProducer clickEventProducer;
     private final RedisTemplate<String, String> redisTemplate;
 
     private static final String CHARACTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -57,7 +63,7 @@ public class UrlService {
 
         if (cachedUrl != null) {
             System.out.println("✅ Cache HIT for: " + shortCode);
-            incrementClickCount(shortCode);
+            publishClickEvent(shortCode);
             return Optional.of(cachedUrl);
         }
 
@@ -75,7 +81,7 @@ public class UrlService {
                     CACHE_TTL_HOURS,
                     TimeUnit.HOURS
                 );
-                incrementClickCount(shortCode);
+                publishClickEvent(shortCode);
                 return Optional.of(originalUrlValue);
             }
         }
@@ -84,12 +90,12 @@ public class UrlService {
     }
 
     // ─── INCREMENT CLICK COUNT ────────────────────────────────────
-    private void incrementClickCount(String shortCode) {
-        urlRepository.findByShortCode(shortCode).ifPresent(url -> {
-            url.setClickCount(url.getClickCount() + 1);
-            urlRepository.save(url);
-        });
+
+    private void publishClickEvent(String shortCode) {
+        clickEventProducer.publish (new ClickEvent(UUID.randomUUID().toString(), shortCode, Instant.now()));
+        
     }
+
 
   
     private String generateUniqueShortCode() {
